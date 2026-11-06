@@ -301,6 +301,7 @@ sum(is.na(scenario$strata))  # 0
 df_dropped <- scenario %>% 
   filter(strata != "0")
 
+
 dim(df_dropped)
 
 
@@ -548,7 +549,8 @@ report_error_matrix <- function(data,
                                 assessment,
                                 output_dir,
                                 sheet_name = NULL,
-                                excel_file = xlsx_fileName) {
+                                excel_file = xlsx_fileName,
+                                export_file = "no") {
   
   ## Names
   
@@ -681,12 +683,18 @@ report_error_matrix <- function(data,
     x = report_table
   )
   
-  saveWorkbook(
-    wb,
-    excel_path,
-    overwrite = TRUE
-  )
   
+  if (export_file == "yes"){
+    saveWorkbook(
+      wb,
+      excel_path,
+      overwrite = TRUE
+    )
+  } else{
+    print("excel table not exported to disk")
+  }
+  
+
   ## Flextable
   
   ft <- flextable(report_table)
@@ -723,12 +731,18 @@ report_error_matrix <- function(data,
   
   
   ## PNG
+  if (export_file == "yes"){
+    
+    save_as_image(
+      ft,
+      path = file.path(output_dir,
+                       paste0(sheet_name, ".png"))
+    )
+  } else {
+    print("png image not exported to disk")
+  }
   
-  save_as_image(
-    ft,
-    path = file.path(output_dir,
-                     paste0(sheet_name, ".png"))
-  )
+  
   
   
   ## Return objects
@@ -754,8 +768,8 @@ res <- report_error_matrix(
   map_col    = "GFC2020",             
   ref_col    = "forest_class_num",
   assessment = scenario_AA,
-  output_dir = dir_GFC_assessment_c2    
-)
+  output_dir = dir_GFC_assessment_c2,
+  export_file = "no")
 
 res$raw_table
 res$table
@@ -874,7 +888,7 @@ total_area <- sum(strata_area$strata_ha)
 
 forest_area <- scenario_AA$area["1"] * total_area
 forest_area <- forest_area / 10^6    # Mha
-forest_area   # 4021.075 Mha
+forest_area   # 4021.075 Mha (c1)
 # 4021.908 Mha   (v2_Valid_c2)
 # 4021.908 Mha   (v3_Valid_c2)       4021908385 ha
 # 4021.908 Mha   (v4_Valid_c2)     # 4021908385 ha
@@ -923,6 +937,80 @@ ee$Initialize(project = "gfc2020-503311")
 run_this <- "yes"
 run_this <- "no"
 
+#if(run_this == "yes"){
+#  
+#  py_run_string("
+#import ee
+#
+## ---------------------------------------------------------------------
+## GFC v3
+## ---------------------------------------------------------------------
+#
+## Mosaic the collection into a single image (remove overlapping)
+##GFCv3 = ee.ImageCollection('JRC/GFC2020/V3').mosaic()
+#GFCv3 = ee.Image('JRC/GFC2020/V3')
+#
+## Spatial zones to iterate over
+#Zones = ee.FeatureCollection(
+#    'projects/ee-astridverhegghen/assets/EUFO/continents/gaul2015_GFC_1deg-final'
+#)
+#
+## ---------------------------------------------------------------------
+## Forest layer
+## ---------------------------------------------------------------------
+#
+## Keep only value 1 (forest), rename the band.
+## ee.Image.cat() is kept for fidelity with the original script.
+#AllClasses = ee.Image.cat(
+#    GFCv3.eq(1).rename('Forest_v3')
+#)
+#
+## ---------------------------------------------------------------------
+## Function applied to every feature
+## ---------------------------------------------------------------------
+#
+#def LOOPsamples(feature):
+#
+#    vals = (
+#        AllClasses
+#        .multiply(ee.Image.pixelArea())
+#        .reduceRegion(
+#            reducer = ee.Reducer.sum(),
+#            geometry = feature.geometry(),
+#            scale = 10,
+#            maxPixels = 1e13
+#        )
+#    )
+#
+#    return (
+#        ee.Feature(None, vals)
+#        .copyProperties(feature, feature.propertyNames())
+#    )
+#
+## Apply the function to every feature
+#LOOPresult2 = Zones.map(LOOPsamples)
+#
+## ---------------------------------------------------------------------
+## Export
+## ---------------------------------------------------------------------
+#
+#task = ee.batch.Export.table.toDrive(
+#    collection = LOOPresult2,
+#    description = 'JRC_GFC_v3_gaul2015_GFC_1deg-final',
+#    folder = 'EarthEngine',
+#    fileNamePrefix = 'JRC_GFC_v3_gaul2015_GFC_1deg-final',
+#    fileFormat = 'CSV'
+#)
+#
+#task.start()
+#
+#print('Task submitted. Check your submitted tasks in https://code.earthengine.google.com/')
+#")
+#
+#
+#}
+
+
 if(run_this == "yes"){
   
   py_run_string("
@@ -936,7 +1024,7 @@ import ee
 #GFCv3 = ee.ImageCollection('JRC/GFC2020/V3').mosaic()
 GFCv3 = ee.Image('JRC/GFC2020/V3')
 
-# Spatial zones to iterate over
+# Load 1° GAUL grid. Spatial zones to iterate over
 Zones = ee.FeatureCollection(
     'projects/ee-astridverhegghen/assets/EUFO/continents/gaul2015_GFC_1deg-final'
 )
@@ -952,12 +1040,12 @@ AllClasses = ee.Image.cat(
 )
 
 # ---------------------------------------------------------------------
-# Function applied to every feature
+# Function applied to every feature. Compute forest and land area
 # ---------------------------------------------------------------------
 
 def LOOPsamples(feature):
 
-    vals = (
+    forestArea = (
         AllClasses
         .multiply(ee.Image.pixelArea())
         .reduceRegion(
@@ -969,7 +1057,11 @@ def LOOPsamples(feature):
     )
 
     return (
-        ee.Feature(None, vals)
+        ee.Feature(None, {
+        'system:index': feature.get('system:index'),
+        'ForestArea': forestArea,
+        'LandArea': feature.geometry().area()
+        })
         .copyProperties(feature, feature.propertyNames())
     )
 
@@ -982,9 +1074,9 @@ LOOPresult2 = Zones.map(LOOPsamples)
 
 task = ee.batch.Export.table.toDrive(
     collection = LOOPresult2,
-    description = 'JRC_GFC_v3_gaul2015_GFC_1deg-final',
+    description = 'JRC_GFC_v3_gaul2015_GFC_1deg-final_ForestLandAreas',
     folder = 'EarthEngine',
-    fileNamePrefix = 'JRC_GFC_v3_gaul2015_GFC_1deg-final',
+    fileNamePrefix = 'JRC_GFC_v3_gaul2015_GFC_1deg-final_ForestLandAreas',
     fileFormat = 'CSV'
 )
 
@@ -993,7 +1085,6 @@ task.start()
 print('Task submitted. Check your submitted tasks in https://code.earthengine.google.com/')
 ")
 
-
 }
 
 
@@ -1001,16 +1092,123 @@ print('Task submitted. Check your submitted tasks in https://code.earthengine.go
 
 
 
+## Results after running Clement's GEE script (from this R session)
+library(googledrive)
+
+drive_ls("EarthEngine")
+2
+#file <- drive_find("JRC_GFC_v2_gaul2015_GFC_1deg-final.csv")
+
+vv <- "GFC_v2"
+vv <- "GFC_v3"
+
+file <- drive_find(paste0("JRC_", vv, "_gaul2015_GFC_1deg-final.csv"))
+file <- drive_find(paste0("JRC_", vv, "_gaul2015_GFC_1deg-final_ForestLandAreas.csv"))
+#file <- drive_find(paste0("JRC_", vv, "_gaul2015_GFC_1deg-final_grid1deg.csv")) 
+
+download_it <- "yes"
+download_it <- "no"
+if(download_it == "yes"){
+  drive_download(
+    file,
+    #path = paste0(dir_2ndAssessment, "JRC_GFC_v2_gaul2015_GFC_1deg-final.csv"),
+    path = paste0(dir_GFC_assessment_c2, "/JRC_", vv, "_gaul2015_GFC_1deg-final_ForestLandAreas.csv"),
+    overwrite = TRUE
+  )
+}
+
+areas <- read.csv(paste0(dir_GFC_assessment_c2, "/JRC_",  vv, "_gaul2015_GFC_1deg-final.csv"))
+areas <- read.csv(paste0(dir_GFC_assessment_c2, "/JRC_",  vv, "_gaul2015_GFC_1deg-final_ForestLandAreas.csv"))
+#areas <- read.csv(paste0(dir_GFC_assessment_c2, "/JRC_",  vv, "_gaul2015_GFC_1deg-final_grid1deg.csv"))
+#areas <- read.csv(paste0(dir_2ndAssessment, "JRC_GFC_v2_gaul2015_GFC_1deg-final_old.csv"))
+head(areas)
+nrow(areas)
+names(areas)
+areas %>% filter(Forest_v3 != 0) %>% nrow    # 16931
+
+vvv <- sub("GFC_", "Forest_", vv)
+
+unique(areas[[vvv]])
+
+sum(is.na(areas[[vvv]])) # 0 NA's
+
+#mapped_area <- round(sum(areas$Forest_v3)/10^10, 0)    # m2 to Mha
+mapped_area <- round(sum(areas[[vvv]])/10^10, 0)    # m2 to Mha
+sum(areas[[vvv]])/10^10    # m2 to Mha    # 4561.726       ; old: 4561.726      (v3_c2) 4164.468
+sum(areas[[vvv]])          # m2           # 4.561726e+13   ; old: 4.561726e+13   (v3_c2) 4.164468e+13
+format(sum(areas[[vvv]]), scientific = FALSE)  # 45617263160131  m2   ;  old: 45617263160131    (v3_c2) 41644677236534
+
+mapped_area  # this is exactly the number reported in the first assessment. (4562 Mha) 4164
+
+
+
+## plot areas at 1 deg
+
+vvv
+head(areas)
+nrow(areas)   # 28452
+names(areas)
+
+unique(areas$DISP_AREA)
+table(areas$DISP_AREA)
+
+range(areas$FID_gaul20)
+range(areas$CRS_CODE)
+
+unique(areas$FID_gaul20) %>% length   # 25668
 
 
 
 
+### THis shp is just to plot the maps in Clement's report.
+### The number of features is smaller, I don' know why. Also, the id is not the same, so in any case I don't know how to connect
+# Grid_1deg <- st_read("/Users/xavi_rp/Documents/JRC_D1/Grid_1deg/1degGrid.shp")
+# Grid_1deg
+# nrow(Grid_1deg)   # 17662
+# names(Grid_1deg)
+# head(Grid_1deg$id)
+# range(Grid_1deg$id)
+# 
+# Grid_1deg %>% 
+#   left_join(areas, by = c("id" = "FID_gaul20")) %>% 
+#   #data.frame() %>% 
+#   #summarise(sum(!is.na(Forest_v3)))
+#   select("Forest_v3") %>% plot
+# 
+# ### This is Clement's general table of results. It's linked to '1degGrid.shp'
+# JRC_GFC2020_v3_v4_1degGrid <- read.csv("/Users/xavi_rp/Documents/JRC_D1/AccuracyAssessment_Second/2nd_Assessment# /JRC_GFC2020_v3_v4_1degGrid.csv")
+# 
+# nrow(JRC_GFC2020_v3_v4_1degGrid)  # 17663
+# names(JRC_GFC2020_v3_v4_1degGrid)
+# head(JRC_GFC2020_v3_v4_1degGrid) 
+# 
+# sum(JRC_GFC2020_v3_v4_1degGrid$Forest_v3)  # 4.15106e+13 This is not the result of the report
+# # According to Clement: "I have two shp: one at 1 deg to produce these maps [report], and the one from Astrid which is 
+# # different because it has been interested with FAO GAUL country delineation and this one should be used to report on 
+# # country/continent/global area estimates 
+
+
+###
+gaul2015_GFC_1deg <- st_read("/Users/xavi_rp/Documents/JRC_D1/AccuracyAssessment_Second/2nd_Assessment/gaul2015_GFC_1deg.geojson")
+gaul2015_GFC_1deg
+nrow(gaul2015_GFC_1deg)  # 28452
+unique(gaul2015_GFC_1deg$id) %>% length  # 28452
+
+sum(gaul2015_GFC_1deg$id %in% areas$system.index) # 28452
+sum(!gaul2015_GFC_1deg$id %in% areas$system.index) # 0
 
 
 
+areas_gaul2015_GFC_1deg <- gaul2015_GFC_1deg %>% 
+  left_join(areas, by = c("id" = "system.index")) 
 
+areas_gaul2015_GFC_1deg %>% #head
+  select("Forest_v3") 
 
+summary(areas_gaul2015_GFC_1deg$Forest_v3)
 
-
+areas_gaul2015_GFC_1deg %>% 
+  filter_out(Forest_v3 == 0) %>% 
+  pull(Forest_v3) %>% summary
 
 

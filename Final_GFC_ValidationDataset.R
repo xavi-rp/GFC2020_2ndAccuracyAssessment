@@ -2217,6 +2217,296 @@ ggplot() +
 
 
 
+
+
+## Changes Confidence and Issues C1 - C2 ####
+
+valid_all <- read.csv(paste0(dir_geowiki, "AllValidations_2024_2026.csv"))
+names(valid_all)
+head(valid_all)
+unique(valid_all$X2024_final_confidence_level)   # "high confidence" "low confidence"  NA     
+sum(is.na(valid_all$X2024_final_confidence_level))  # 24
+
+unique(valid_all$X2024_final_class_issues)
+# "no issues"            "no response data"     "low resolution"       "Multiple land uses"   "forest to be regrown"
+# "Open treed land use"  "Other issues"         "cloud cover"          NA     
+sum(is.na(valid_all$X2024_final_class_issues))  # 24
+
+
+final_C2 <- read.csv(paste0(dir_geowiki, "Final_2026_GFC_Validation_Dataset.csv"))
+names(final_C2)
+head(final_C2)
+
+
+## Confidence
+
+confidence_data <- valid_all %>%
+  select(X2024_1st_sample_id,
+         confidence_C1 = X2024_final_confidence_level) %>%
+  left_join(
+    final_C2 %>%
+      select(X2024_1st_sample_id,
+             confidence_C2 = confidence_level),
+    by = "X2024_1st_sample_id"
+  ) %>%
+  filter(!is.na(confidence_C1), !is.na(confidence_C2)) #%>% #nrow   # 21728
+
+head(confidence_data)
+
+
+confidence_distribution <- bind_rows(
+  confidence_data %>%
+    count(Confidence = confidence_C1, name = "n") %>%
+    mutate(Dataset = "C1"),
+  confidence_data %>%
+    count(Confidence = confidence_C2, name = "n") %>%
+    mutate(Dataset = "C2")
+) %>%
+  group_by(Dataset) %>%
+  mutate(Percentage = 100 * n / sum(n)) %>%
+  ungroup() %>%
+  select(Dataset, Confidence, n, Percentage) %>%
+  arrange(Dataset, Confidence)
+
+confidence_distribution
+
+
+confidence_transitions <- confidence_data %>%
+  count(confidence_C1, confidence_C2, name = "n") %>%
+  group_by(confidence_C1) %>%
+  mutate(Percentage_within_C1 = 100 * n / sum(n)) %>%
+  ungroup()
+
+confidence_transitions
+
+
+confidence_change_summary <- confidence_data %>%
+  summarise(
+    N = n(),
+    Unchanged = sum(confidence_C1 == confidence_C2),
+    Changed = sum(confidence_C1 != confidence_C2),
+    Pct_unchanged = 100 * Unchanged / N,
+    Pct_changed = 100 * Changed / N
+  )
+
+confidence_change_summary
+
+
+
+## Issues
+
+issues_data <- valid_all %>%
+  select(
+    X2024_1st_sample_id,
+    C1 = X2024_final_class_issues
+  ) %>%
+  left_join(
+    final_C2 %>%
+      select(
+        X2024_1st_sample_id,
+        C2 = class_issues
+      ),
+    by = "X2024_1st_sample_id"
+  ) %>%
+  filter(!is.na(C1), !is.na(C2))
+
+
+
+issues_distribution <- bind_rows(
+  issues_data %>%
+    count(Issue = C1, name = "n") %>%
+    mutate(Dataset = "C1"),
+  issues_data %>%
+    count(Issue = C2, name = "n") %>%
+    mutate(Dataset = "C2")
+) %>%
+  group_by(Dataset) %>%
+  mutate(Percentage = 100 * n / sum(n)) %>%
+  ungroup() %>%
+  select(Dataset, Issue, n, Percentage) %>%
+  arrange(Issue, Dataset)
+
+issues_distribution %>% arrange(Dataset)
+issues_distribution %>% filter(Dataset == "C1") %>% pull(Percentage) %>%  sum
+issues_distribution %>% filter(Dataset == "C2") %>% pull(Percentage) %>%  sum
+
+
+issues_change_summary <- issues_data %>%
+  summarise(
+    N = n(),
+    Unchanged = sum(C1 == C2),
+    Changed = sum(C1 != C2),
+    Pct_unchanged = 100 * Unchanged / N,
+    Pct_changed = 100 * Changed / N
+  )
+
+issues_change_summary
+
+
+issues_transitions <- issues_data %>%
+  count(C1, C2, name = "n") %>%
+  #arrange(desc(n))
+  arrange(C1)
+
+issues_transitions
+
+#
+
+
+
+### Confidence vs For/Non-For ####
+names(valid_all)
+sum(is.na(valid_all$X2026_1st_forest_class))
+
+C1 <- valid_all %>%
+  transmute(
+    location_id,
+    C1_forest_class = X2024_final_forest_class,
+    C1_confidence   = X2024_final_confidence_level,
+    C1_type_class   = X2024_final_type_class,
+    C1_issues       = X2024_final_class_issues,
+    reassessed_2026 = !is.na(X2026_1st_forest_class)
+    )
+
+nrow(C1)
+head(C1)
+sum(!C1$reassessed_2026) # 7988
+
+
+nrow(final_C2)
+
+dat <- final_C2 %>%
+  select(
+    location_id,
+    C2_forest_class = forest_class,
+    C2_confidence   = confidence_level,
+    C2_type_class   = type_class,
+    C2_issues       = class_issues
+  ) %>%
+  left_join(C1, by = "location_id") %>%
+  mutate(
+    FN_changed = C1_forest_class != C2_forest_class,
+    Type_changed = C1_type_class != C2_type_class
+  )
+
+nrow(dat)
+head(dat)
+sum(is.na(dat$C1_forest_class))
+sum(is.na(dat$C1_type_class))
+
+table(dat$FN_changed, useNA = "ifany")
+table(dat$Type_changed, useNA = "ifany")
+
+## All samples (21728)
+dat_FN <- dat %>%
+  filter(!is.na(C1_forest_class),
+         !is.na(C2_forest_class))
+
+nrow(dat_FN)
+head(dat_FN)
+
+
+FN_confidence_C1 <- dat_FN %>%
+  count(FN_changed, C1_confidence) %>%
+  group_by(FN_changed) %>%
+  mutate(percent = round(100 * n / sum(n), 1))
+
+FN_confidence_C2 <- dat_FN %>%
+  count(FN_changed, C2_confidence) %>%
+  group_by(FN_changed) %>%
+  mutate(percent = round(100 * n / sum(n), 1))
+
+FN_confidence_C1
+FN_confidence_C2
+
+
+
+FN_change_by_confidence_C1 <- dat_FN %>%
+  count(C1_confidence, FN_changed) %>%
+  group_by(C1_confidence) %>%
+  mutate(percent = round(100 * n / sum(n), 1))
+
+FN_change_by_confidence_C1
+
+
+
+tab_FN_conf_C1 <- table(dat_FN$FN_changed,
+                        dat_FN$C1_confidence)
+tab_FN_conf_C1
+
+chisq.test(tab_FN_conf_C1)
+chisq.test(tab_FN_conf_C1, correct = FALSE) # without Yates' correction. Sample size is relatively large 
+                                            # (over 21,000 observations), and the expected frequencies are likely to be
+                                            # sufficiently large for the standard Pearson chi-square approximation to be
+                                            # appropriate
+
+chisq.test(tab_FN_conf_C1, correct = FALSE)$expected    # All expected frequencies should be at least 5: the approximation 
+                                                        # is generally considered adequate.
+
+#         high confidence low confidence
+#   FALSE      20985.7968      250.20324
+#   TRUE         486.2032        5.79676
+
+
+## reassessed samples in 2026 
+dat_FN_reassessed <- dat %>% 
+  filter(reassessed_2026 == TRUE) %>% #nrow  # 13764
+  filter(!is.na(C1_forest_class),
+         !is.na(C2_forest_class)) #%>% nrow   # 13753
+
+head(dat_FN_reassessed)
+
+FN_reass_confidence_C1 <- dat_FN_reassessed %>%
+  count(FN_changed, C1_confidence) %>%
+  group_by(FN_changed) %>%
+  mutate(percent = round(100 * n / sum(n), 1))
+
+FN_reass_confidence_C2 <- dat_FN_reassessed %>%
+  count(FN_changed, C2_confidence) %>%
+  group_by(FN_changed) %>%
+  mutate(percent = round(100 * n / sum(n), 1))
+
+FN_reass_confidence_C1
+FN_reass_confidence_C2
+
+
+FN_reass_change_by_confidence_C1 <- dat_FN_reassessed %>%
+  count(C1_confidence, FN_changed) %>%
+  group_by(C1_confidence) %>%
+  mutate(percent = round(100 * n / sum(n), 1))
+
+FN_reass_change_by_confidence_C1
+
+
+
+
+tab_FN_reass_conf_C1 <- table(dat_FN_reassessed$FN_changed,
+                              dat_FN_reassessed$C1_confidence)
+tab_FN_reass_conf_C1
+
+chisq.test(tab_FN_reass_conf_C1)
+chisq.test(tab_FN_reass_conf_C1, correct = FALSE)
+chisq.test(tab_FN_reass_conf_C1, correct = FALSE)$expected
+
+#         high confidence low confidence
+#   FALSE      13071.0475     189.952519
+#   TRUE         484.9525       7.047481
+
+# 
+
+
+
+#
+
+
+
+
+
+
+
+
+
+
 ## Read the Final C2 dataset ####
 
 final_C2 <- read.csv(paste0(dir_geowiki, "Final_2026_GFC_Validation_Dataset.csv"))

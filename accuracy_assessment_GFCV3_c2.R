@@ -1212,3 +1212,220 @@ areas_gaul2015_GFC_1deg %>%
   pull(Forest_v3) %>% summary
 
 
+
+
+
+
+
+
+## Regional Assessment ####
+
+scenario
+
+
+GFC_v1_combined_gaul <- read.csv(paste0("/Users/xavi_rp/Documents/JRC_D1/copy_SharePoint_kk/validation/Results/final_v1/", "GFC_v1_combined_gaul.csv"))
+
+nrow(GFC_v1_combined_gaul)   # 21612
+names(GFC_v1_combined_gaul)
+head(GFC_v1_combined_gaul)
+
+sort(unique(GFC_v1_combined_gaul$continent_gaul))
+table(GFC_v1_combined_gaul$continent_gaul, useNA = "always")
+
+head(scenario)
+nrow(scenario) # 21612
+
+sum(GFC_v1_combined_gaul$sample_id %in% scenario$sample_id)
+sum(!scenario$sample_id %in% GFC_v1_combined_gaul$sample_id)
+sum(scenario$sample_id %in% GFC_v1_combined_gaul$sample_id)
+
+scenario <- scenario %>% 
+  left_join(GFC_v1_combined_gaul %>% select(sample_id, continent_gaul), by = "sample_id")
+
+head(scenario)
+
+
+##
+
+biomes <- c(1,2,3,4,5,6,7)
+#biomes <- c(1,2,3,4,5,6,7,8)  # 8 = Antarctica
+countr <- c("Africa", "North and Central America", "South America", "Asia", "Europe", "Oceania", "Russian Federation")
+countr_ref <- data.frame(ref = as.character(biomes), continent = countr)
+
+area_adjusted_biome <- c()
+
+
+
+for (biome in biomes) {
+  biome
+  #biome <- biomes[1]
+  #read the combined value for the biome
+  #combined_biome <- list.files(clements_dir, pattern = paste0(biome, "_GFC2020", version, "_Mapvalue_Geowiki_centrePoint_all\\.csv$"), full.names = TRUE)
+  #scenario <- read.csv(combined_biome, sep = ",", na.strings = c("NA", "N/A"), stringsAsFactors = FALSE)
+  
+  scenario_b <- scenario %>% 
+    filter(continent_gaul == biome)
+  head(scenario_b)
+  nrow(scenario_b)
+  names(scenario_b)
+  
+  # scenario_b$sample_id   # 1962889 1962917 1962919 1962921; continent_gaul = 8; strata = 7210
+  # scenario %>% filter(strata == 7210) # 85 samples; all except the 4 fall into continent_gaul = 6 (Oceania)
+  
+  unique(scenario_b$strata)
+  
+  #read the strata count for the biome
+  #strata_biome_file <- list.files(clements_dir, pattern = paste0(biome, "_stratif_gaul-continents_eqarea_table\\.csv$"), full.names = TRUE)
+  #strata_biome <- read.csv(strata_biome_file, sep = ",", na.strings = c("NA", "N/A"), stringsAsFactors = FALSE)
+  
+  names(strata_area)
+  
+  
+  #strata_biome <- strata_area %>% 
+  #  filter(Strata %in% unique(scenario_b$strata)) %>% 
+  #  rename(strata = Strata) %>% 
+  #  rename(Count = strata_ha)
+  
+  clements_dir <- "/Users/xavi_rp/Documents/JRC_D1/AccuracyAssessment_Second/GFC2020_Val_C2_Regional_Clement/"
+  df <- read.csv(paste0(clements_dir, "stratif_gaul-continents_eqarea_table.csv"))
+  head(df)
+  
+  #df %>% filter(strata  == 7210)
+  ##   Value    Count strata continent_gaul
+  ## 1   188 11849861   7210              6
+  ## 2   253   722463   7210              0   <- should be changed to 8 (Antarctica); the area is 722463 ha
+  #
+  #df %>% filter(continent_gaul  == 0)  # No other strata  with continent_gaul = 8
+  
+  
+  strata_biome <- df %>%
+    #  mutate(continent_gaul = if_else(continent_gaul == 0, 8, continent_gaul)) %>% 
+    filter(continent_gaul == biome)
+  
+  head(strata_biome)
+  
+  
+  # Nh_strata numeric vector. Number of pixels forming each stratum. It must be named (see details)
+  Nh_strata <- strata_biome$Count
+  names(Nh_strata) <- strata_biome$strata
+  
+  head(Nh_strata)
+  
+  
+  # Create the file name
+  #file_name <- paste("combined_", biome, version,"_AA.csv", sep = "")
+  
+  dim(scenario_b)
+  sum(is.na(scenario_b$strata))
+  # drop the samples with no strata - max 61 (as suggested by Nandika) - but only in the strata column!!
+  # Drop rows with missing values in column 'B'
+  df_dropped <- scenario_b[!is.na(scenario_b$strata), ]
+  dim(df_dropped)
+  
+  map_ref_values <- df_dropped
+  head(map_ref_values)
+  
+  # s character vector. Strata class labels. The object will be coerced to factor.
+  s <- map_ref_values$strata
+  sum(is.na(s))
+  table(s, useNA = "always")
+  s
+  
+  # r character vector. Reference class labels. The object will be coerced to factor.
+  r <- map_ref_values$forest_class_num
+  r
+  
+  # m character vector. Map class labels. The object will be coerced to factor.  From GFCvX
+  #m <- map_ref_values$GFC_v2
+  #m <- map_ref_values$Map
+  m <- map_ref_values$GFC2020
+  m
+  
+  # need to indicate something for order or do not run
+  order <- c(0, 1)
+  scenario_AA <- stehman2014(s, r, m, Nh_strata, margins = TRUE, order)
+  
+  
+  # Open a connection to a CSV file
+  #fileConn <- file(paste0(results_dir, file_name), "w")
+  
+  #element_names <- names(scenario_AA)
+  #
+  ## Loop through the list and write each element to the CSV file
+  #for (i in 1:length(scenario_AA)) {
+  #  #i <- 1
+  #  df <- scenario_AA[[i]]
+  #  # Write the name of the current element to the CSV file
+  #  write.table(data.frame(Element = element_names[i]), file = fileConn, row.names = FALSE, col.names = FALSE, append = TRUE)
+  #  # Write a blank line to separate elements
+  #  write.table(data.frame(), file = fileConn, row.names = FALSE, col.names = FALSE, append = TRUE)
+  #  # Write the value of the current element to the CSV file
+  #  write.table(df, file = fileConn,sep = "\t" ,row.names = TRUE, col.names = TRUE, append = TRUE)
+  #  # Write a blank line to separate elements
+  #  write.table(data.frame(), file = fileConn, row.names = FALSE, col.names = FALSE, append = TRUE)
+  #}
+  #
+  ## Close the connection to the CSV file
+  #close(fileConn)
+  
+  
+  # Adjusted Area calculation 
+  
+  total_area <- sum(strata_biome$Count)
+  forest_area <- scenario_AA$area["1"] * total_area
+  forest_area <- forest_area / 10^6    # Mha
+  forest_area
+  print(paste0("biome = ", biome))
+  print(paste0("forest_area = ", round(forest_area, 2)))
+  
+  scenario_AA$SEa
+  forest_se   <- scenario_AA$SEa["1"] * total_area
+  forest_ci95 <- 1.96 * forest_se
+  forest_ci95 <- round((forest_ci95 / 10^6), 2)
+  forest_ci95  
+  print(paste0("forest_ci95 = ", forest_ci95))
+  
+  OA <- round((scenario_AA$OA * 100), 1)
+  OA_CI <- round(((1.96 * scenario_AA$SEoa) * 100), 1)
+  OA1 <- paste0(as.character(OA), " (", as.character(OA_CI), ")")
+  
+  CE <- round(((1- scenario_AA$UA["1"]) * 100), 1)
+  CE_CI <- round(((1.96 * scenario_AA$SEua["1"]) * 100), 1)
+  CE1 <- paste0(as.character(CE), " (", as.character(CE_CI), ")")
+  
+  OE <- round(((1- scenario_AA$PA["1"]) * 100), 1)
+  OE_CI <- round(((1.96 * scenario_AA$SEpa["1"]) * 100), 1)
+  OE1 <- paste0(as.character(OE), " (", as.character(OE_CI), ")")
+  
+  
+  res2table <- data.frame(biome = as.character(biome), forest_area = unname(round(forest_area, 2)), forest_ci95 = unname(forest_ci95),
+                          Overall_accuracy = OA1, Comm_Error = CE1, Om_Errr = OE1)
+  area_adjusted_biome <- rbind(area_adjusted_biome, res2table)
+  
+}
+
+area_adjusted_biome <- area_adjusted_biome %>% 
+  left_join(countr_ref, by = c("biome" = "ref"))
+
+area_adjusted_biome
+
+sum(area_adjusted_biome$forest_area)
+
+
+v <- "GFC_v4_Valid_c2"
+v <- "GFC_v3_Valid_c2"
+
+writeFile <- "yes"
+writeFile <- "no"
+if(writeFile == "yes"){
+  write.csv(area_adjusted_biome, 
+            paste0(dir_GFC_assessment_c2, "/results_continental_", v, ".csv"), 
+            row.names = FALSE)
+}
+
+
+
+
+
+
+

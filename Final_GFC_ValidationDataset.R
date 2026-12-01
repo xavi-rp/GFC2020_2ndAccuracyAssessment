@@ -2518,7 +2518,24 @@ apply(final_C2, 2, function(x) sum(is.na(x)))
 table(final_C2$UsedIn_1stAssessment)
 
 table(final_C2$gaul)
-table(final_C2$continent_gaul)
+table(final_C2$continent_gaul, useNA = "always")
 
 unique(final_C2$forest_class)
+
+
+names(combined_scenario_all_GFCV2)
+final_C2 %>% 
+  #select(Region, gaul) %>% 
+  select(Region, continent_gaul) %>% 
+  #unique() %>% 
+  ##arrange(Region)
+  #arrange(continent_gaul)
+  table
+
+
+final_C2 %>% 
+  filter(continent_gaul == 8)
+
+## gaul coontinents: 1 Africa, 2 North and Central America, 3 South America, 4 Asia, 5 Europe, 6 Oceania, 7 Russian Federation, 8 Antarctica
+
 
